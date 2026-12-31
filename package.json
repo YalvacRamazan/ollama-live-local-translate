@@ -11,7 +11,9 @@
     "build": "npm run build -w @ollama-live-translate/shared && npm run build -w @ollama-live-translate/bridge && npm run build -w @ollama-live-translate/extension",
     "dev:bridge": "npm run dev -w @ollama-live-translate/bridge",
     "start:bridge": "npm run start -w @ollama-live-translate/bridge",
-    "package:xpi": "npm run build -w @ollama-live-translate/extension && npm run package -w @ollama-live-translate/extension"
+    "package:xpi": "npm run build -w @ollama-live-translate/extension && npm run package -w @ollama-live-translate/extension",
+    "build:amo": "npm run build -w @ollama-live-translate/shared && npm run build -w @ollama-live-translate/extension && npm run lint -w @ollama-live-translate/extension && npm run package -w @ollama-live-translate/extension",
+    "release:amo": "node scripts/build-amo-release.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",

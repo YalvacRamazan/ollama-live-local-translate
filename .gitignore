@@ -3,6 +3,7 @@ dist/
 .env
 .bridge-token
 .superpowers/
+releases/
 web-ext-artifacts/
 *.xpi
 *.log

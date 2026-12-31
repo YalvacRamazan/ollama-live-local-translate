@@ -3,6 +3,7 @@ node_modules/
 .env
 .bridge-token
 .superpowers/
+releases/
 packages/*/dist/
 packages/extension/src/
 packages/extension/public/

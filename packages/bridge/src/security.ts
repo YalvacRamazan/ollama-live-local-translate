@@ -39,6 +39,18 @@ export async function readJsonBody(
   req: IncomingMessage,
   maxBytes: number = MAX_BODY_BYTES,
 ): Promise<unknown> {
+  const rawContentLength = req.headers?.["content-length"];
+  if (typeof rawContentLength === "string") {
+    const declaredLength = Number.parseInt(rawContentLength, 10);
+    if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+      throw new BodyError(
+        413,
+        "PAYLOAD_TOO_LARGE",
+        `Request payload exceeds maximum allowed size of ${maxBytes} bytes.`,
+      );
+    }
+  }
+
   const chunks: Buffer[] = [];
   let totalBytes = 0;
 

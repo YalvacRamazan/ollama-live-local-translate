@@ -7,7 +7,7 @@ import type {
 } from "@ollama-live-translate/shared";
 import { getBrowser } from "../shared/browser-api.js";
 import { getSettings, saveSettings } from "../shared/storage.js";
-import { suggestModelSlots } from "./slot-suggest.js";
+import { syncDiscoveredModelSlots } from "./slot-suggest.js";
 
 function byId<T extends HTMLElement>(id: string): T {
   const el = document.getElementById(id);
@@ -106,10 +106,20 @@ async function checkHealth(): Promise<void> {
   bridgeStatusText.textContent = "Kontrol…";
   ollamaStatusText.textContent = "—";
 
-  const resp = await browser.runtime.sendMessage<PopupResponse<HealthResponse>>({
-    type: "GET_HEALTH",
-    bridgeUrl: bridgeUrlInput.value.trim(),
-  });
+  let resp: PopupResponse<HealthResponse> | undefined;
+  try {
+    resp = await browser.runtime.sendMessage<PopupResponse<HealthResponse>>({
+      type: "GET_HEALTH",
+      bridgeUrl: bridgeUrlInput.value.trim(),
+    });
+  } catch {
+    setDotState(bridgeDot, "err");
+    setDotState(ollamaDot, "err");
+    bridgeStatusText.textContent = "Hata";
+    ollamaStatusText.textContent = "—";
+    showBanner("Eklenti arka plan servisine erişilemedi.");
+    return;
+  }
 
   if (!resp || !resp.ok) {
     setDotState(bridgeDot, "err");
@@ -138,12 +148,18 @@ async function refreshModels(forceRefresh: boolean): Promise<void> {
   const browser = getBrowser();
   refreshModelsBtn.disabled = true;
   try {
-    const resp = await browser.runtime.sendMessage<PopupResponse<ModelsResponse>>({
-      type: "GET_MODELS",
-      bridgeUrl: bridgeUrlInput.value.trim(),
-      bridgeToken: bridgeTokenInput.value.trim(),
-      forceRefresh,
-    });
+    let resp: PopupResponse<ModelsResponse> | undefined;
+    try {
+      resp = await browser.runtime.sendMessage<PopupResponse<ModelsResponse>>({
+        type: "GET_MODELS",
+        bridgeUrl: bridgeUrlInput.value.trim(),
+        bridgeToken: bridgeTokenInput.value.trim(),
+        forceRefresh,
+      });
+    } catch {
+      showBanner("Eklenti arka plan servisine erişilemedi.");
+      return;
+    }
 
     if (!resp || !resp.ok) {
       showBanner(resp?.message ?? "Modeller alınamadı.");
@@ -152,26 +168,47 @@ async function refreshModels(forceRefresh: boolean): Promise<void> {
 
     showBanner(null);
     cachedModels = resp.data.models;
-    const suggested = suggestModelSlots(
+
+    const synced = await syncDiscoveredModelSlots(
       cachedModels,
-      primaryModelSelect.value,
-      secondaryModelSelect.value,
+      {
+        primaryModel: primaryModelSelect.value,
+        secondaryModel: secondaryModelSelect.value,
+      },
+      async (slots) => {
+        populateModelSelect(
+          primaryModelSelect,
+          cachedModels,
+          slots.primaryModel,
+          "— Varsayılan model seçin —",
+        );
+        populateModelSelect(
+          secondaryModelSelect,
+          cachedModels,
+          slots.secondaryModel,
+          "— İsteğe bağlı 2. model —",
+        );
+        await persistForm();
+      },
     );
 
-    populateModelSelect(
-      primaryModelSelect,
-      cachedModels,
-      suggested.primaryModel,
-      "— Varsayılan model seçin —",
-    );
-    populateModelSelect(
-      secondaryModelSelect,
-      cachedModels,
-      suggested.secondaryModel,
-      "— İsteğe bağlı 2. model —",
-    );
-
-    showToast(`${cachedModels.length} model yüklendi`);
+    if (!synced.changed) {
+      populateModelSelect(
+        primaryModelSelect,
+        cachedModels,
+        synced.primaryModel,
+        "— Varsayılan model seçin —",
+      );
+      populateModelSelect(
+        secondaryModelSelect,
+        cachedModels,
+        synced.secondaryModel,
+        "— İsteğe bağlı 2. model —",
+      );
+      showToast(`${cachedModels.length} model yüklendi`);
+    } else {
+      showToast(`${cachedModels.length} model yüklendi ve kaydedildi ✓`);
+    }
   } finally {
     refreshModelsBtn.disabled = false;
   }

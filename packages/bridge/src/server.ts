@@ -18,16 +18,21 @@ export interface BridgeServerDeps {
   cache: TranslationCache;
 }
 
+const UPSTREAM_META_TIMEOUT_MS = 5000;
+
 function sendJson(
   res: ServerResponse,
   statusCode: number,
   body: unknown,
   origin: string | undefined,
+  extraHeaders?: Record<string, string>,
 ): void {
+  if (res.writableEnded || res.destroyed) return;
   const headers: Record<string, string> = {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
+    ...extraHeaders,
   };
   if (origin) {
     headers["Access-Control-Allow-Origin"] = origin;
@@ -48,45 +53,98 @@ function getHeaderString(req: IncomingMessage, name: string): string | undefined
   return val;
 }
 
+function linkTimeoutSignal(parentSignal: AbortSignal, timeoutMs: number): {
+  signal: AbortSignal;
+  cleanup: () => void;
+} {
+  const ctrl = new AbortController();
+  const onParentAbort = () => ctrl.abort();
+  if (parentSignal.aborted) {
+    ctrl.abort();
+  } else {
+    parentSignal.addEventListener("abort", onParentAbort, { once: true });
+  }
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  return {
+    signal: ctrl.signal,
+    cleanup: () => {
+      clearTimeout(timer);
+      parentSignal.removeEventListener("abort", onParentAbort);
+    },
+  };
+}
+
 export function createBridgeServer(deps: BridgeServerDeps): Server {
   const { config, ollama, cache } = deps;
 
-  return createServer(async (req, res) => {
-    const origin = getHeaderString(req, "origin");
-
-    if (!isAllowedOrigin(origin)) {
-      sendJson(res, 403, { code: "FORBIDDEN_ORIGIN", message: "Origin is not allowed." }, undefined);
-      return;
-    }
-
-    const method = req.method ?? "GET";
-    const parsedUrl = new URL(req.url ?? "/", "http://127.0.0.1");
-    const pathname = parsedUrl.pathname;
-
-    if (method === "OPTIONS") {
-      const headers: Record<string, string> = {
-        "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-        "Access-Control-Allow-Headers": "Content-Type, X-Bridge-Token",
-        "Access-Control-Max-Age": "600",
-      };
-      if (origin) {
-        headers["Access-Control-Allow-Origin"] = origin;
-        headers["Vary"] = "Origin";
+  return createServer((req, res) => {
+    void handleRequest(req, res, { config, ollama, cache }).catch((err) => {
+      console.error("[ollama-live-translate-bridge] Unhandled request error:", err);
+      if (!res.headersSent && !res.destroyed) {
+        sendJson(res, 500, { code: "INTERNAL_ERROR", message: "Sunucu hatası oluştu." }, undefined);
+      } else if (!res.writableEnded && !res.destroyed) {
+        res.destroy();
       }
-      res.writeHead(204, headers);
-      res.end();
-      return;
-    }
+    });
+  });
+}
 
+async function handleRequest(
+  req: IncomingMessage,
+  res: ServerResponse,
+  deps: BridgeServerDeps,
+): Promise<void> {
+  const { config, ollama, cache } = deps;
+  const origin = getHeaderString(req, "origin");
+
+  if (!isAllowedOrigin(origin)) {
+    sendJson(res, 403, { code: "FORBIDDEN_ORIGIN", message: "Origin is not allowed." }, undefined);
+    return;
+  }
+
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(req.url ?? "/", "http://127.0.0.1");
+  } catch {
+    sendJson(res, 400, { code: "INVALID_URL", message: "Geçersiz istek adresi." }, origin);
+    return;
+  }
+
+  const method = req.method ?? "GET";
+  const pathname = parsedUrl.pathname;
+
+  if (method === "OPTIONS") {
+    const headers: Record<string, string> = {
+      "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+      "Access-Control-Allow-Headers": "Content-Type, X-Bridge-Token",
+      "Access-Control-Max-Age": "600",
+    };
+    if (origin) {
+      headers["Access-Control-Allow-Origin"] = origin;
+      headers["Vary"] = "Origin";
+    }
+    res.writeHead(204, headers);
+    res.end();
+    return;
+  }
+
+  const reqController = new AbortController();
+  const onClose = () => {
+    if (!res.writableEnded) {
+      reqController.abort();
+    }
+  };
+  res.on("close", onClose);
+
+  try {
     if (method === "GET" && pathname === "/health") {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 3000);
+      const { signal, cleanup } = linkTimeoutSignal(reqController.signal, 3000);
       try {
-        const ollamaReachable = await ollama.checkHealth(controller.signal);
+        const ollamaReachable = await ollama.checkHealth(signal);
         const payload: HealthResponse = { ok: true, ollamaReachable };
         sendJson(res, 200, payload, origin);
       } finally {
-        clearTimeout(timeout);
+        cleanup();
       }
       return;
     }
@@ -104,14 +162,18 @@ export function createBridgeServer(deps: BridgeServerDeps): Server {
 
     if (method === "GET" && pathname === "/api/models") {
       const forceRefresh = parsedUrl.searchParams.get("refresh") === "1";
+      const { signal, cleanup } = linkTimeoutSignal(reqController.signal, UPSTREAM_META_TIMEOUT_MS);
       try {
-        const models = await ollama.listModels({ forceRefresh });
+        const models = await ollama.listModels({ forceRefresh, signal });
         const payload: ModelsResponse = { models };
         sendJson(res, 200, payload, origin);
       } catch (err) {
+        if (reqController.signal.aborted) return;
         const code = err instanceof OllamaError ? err.code : "OLLAMA_ERROR";
         const message = err instanceof Error ? err.message : "Model listesi alınamadı.";
         sendJson(res, 502, { code, message }, origin);
+      } finally {
+        cleanup();
       }
       return;
     }
@@ -122,7 +184,14 @@ export function createBridgeServer(deps: BridgeServerDeps): Server {
         rawBody = await readJsonBody(req);
       } catch (err) {
         if (err instanceof BodyError) {
-          sendJson(res, err.statusCode, { code: err.code, message: err.message }, origin);
+          const extraHeaders = err.statusCode === 413 ? { Connection: "close" } : undefined;
+          sendJson(
+            res,
+            err.statusCode,
+            { code: err.code, message: err.message },
+            origin,
+            extraHeaders,
+          );
           return;
         }
         sendJson(res, 400, { code: "BAD_REQUEST", message: "İstek gövdesi okunamadı." }, origin);
@@ -138,12 +207,23 @@ export function createBridgeServer(deps: BridgeServerDeps): Server {
       const translateReq = validated.value;
 
       let modelInstalled = false;
+      const { signal: metaSignal, cleanup: cleanupMeta } = linkTimeoutSignal(
+        reqController.signal,
+        UPSTREAM_META_TIMEOUT_MS,
+      );
       try {
-        modelInstalled = await ollama.hasModel(translateReq.model);
+        modelInstalled = await ollama.hasModel(translateReq.model, metaSignal);
       } catch (err) {
+        if (reqController.signal.aborted || res.destroyed) return;
         const code = err instanceof OllamaError ? err.code : "OLLAMA_UNREACHABLE";
         const message = err instanceof Error ? err.message : "Ollama servisine erişilemedi.";
         sendJson(res, 502, { code, message }, origin);
+        return;
+      } finally {
+        cleanupMeta();
+      }
+
+      if (reqController.signal.aborted || res.destroyed) {
         return;
       }
 
@@ -202,14 +282,6 @@ export function createBridgeServer(deps: BridgeServerDeps): Server {
         }
       }
 
-      const controller = new AbortController();
-      const onClose = () => {
-        if (!res.writableEnded) {
-          controller.abort();
-        }
-      };
-      res.on("close", onClose);
-
       try {
         writeSseEvent(res, { type: "status", phase: "loading" });
 
@@ -224,18 +296,18 @@ export function createBridgeServer(deps: BridgeServerDeps): Server {
           {
             model: translateReq.model,
             prompt,
-            signal: controller.signal,
+            signal: reqController.signal,
           },
           (token) => {
             writeSseEvent(res, { type: "token", text: token });
           },
         );
 
-        if (!controller.signal.aborted && fullText.trim().length > 0) {
+        if (!reqController.signal.aborted && fullText.trim().length > 0) {
           cache.set(cacheKey, fullText);
         }
 
-        if (!controller.signal.aborted) {
+        if (!reqController.signal.aborted) {
           writeSseEvent(res, {
             type: "done",
             cached: false,
@@ -245,14 +317,13 @@ export function createBridgeServer(deps: BridgeServerDeps): Server {
           });
         }
       } catch (err) {
-        if (!controller.signal.aborted && !res.writableEnded && !res.destroyed) {
+        if (!reqController.signal.aborted && !res.writableEnded && !res.destroyed) {
           const code = err instanceof OllamaError ? err.code : "TRANSLATION_FAILED";
           const message = err instanceof Error ? err.message : "Çeviri sırasında hata oluştu.";
           writeSseEvent(res, { type: "error", code, message });
         }
       } finally {
-        res.off("close", onClose);
-        if (!res.writableEnded) {
+        if (!res.writableEnded && !res.destroyed) {
           res.end();
         }
       }
@@ -260,5 +331,7 @@ export function createBridgeServer(deps: BridgeServerDeps): Server {
     }
 
     sendJson(res, 404, { code: "NOT_FOUND", message: "Endpoint bulunamadı." }, origin);
-  });
+  } finally {
+    res.off("close", onClose);
+  }
 }

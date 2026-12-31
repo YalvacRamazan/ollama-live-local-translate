@@ -1,5 +1,5 @@
 import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
+import { createConnection, type AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { SseEvent } from "@ollama-live-translate/shared";
 import { TranslationCache } from "../src/cache.js";
@@ -24,27 +24,39 @@ describe("Bridge HTTP/SSE Server Integration", () => {
   let bridgeUrl = "";
   let ollamaGenerateHits = 0;
   let holdStreamOpen = false;
+  let truncateStream = false;
+  let delayTagsMs = 0;
   let resolveOllamaAborted: (() => void) | null = null;
   let ollamaAbortedPromise: Promise<void> = Promise.resolve();
 
   beforeEach(async () => {
     ollamaGenerateHits = 0;
     holdStreamOpen = false;
+    truncateStream = false;
+    delayTagsMs = 0;
     ollamaAbortedPromise = new Promise<void>((resolve) => {
       resolveOllamaAborted = resolve;
     });
 
     fakeOllama = createServer((req, res) => {
       if (req.method === "GET" && req.url === "/api/tags") {
-        res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(
-          JSON.stringify({
-            models: [
-              { name: "translategemma:4b", size: 3300, modified_at: "2026-12-01T00:00:00Z" },
-              { name: "ali6parmak/hy-mt1.5:1.8b", size: 1200, modified_at: "2026-12-02T00:00:00Z" },
-            ],
-          }),
-        );
+        const respondTags = () => {
+          if (res.destroyed || res.writableEnded) return;
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              models: [
+                { name: "translategemma:4b", size: 3300, modified_at: "2026-12-01T00:00:00Z" },
+                { name: "ali6parmak/hy-mt1.5:1.8b", size: 1200, modified_at: "2026-12-02T00:00:00Z" },
+              ],
+            }),
+          );
+        };
+        if (delayTagsMs > 0) {
+          setTimeout(respondTags, delayTagsMs);
+        } else {
+          respondTags();
+        }
         return;
       }
 
@@ -60,6 +72,12 @@ describe("Bridge HTTP/SSE Server Integration", () => {
           res.on("close", () => {
             resolveOllamaAborted?.();
           });
+          return;
+        }
+
+        if (truncateStream) {
+          res.write(`${JSON.stringify({ response: "Yarım ", done: false })}\n`);
+          res.end();
           return;
         }
 
@@ -276,5 +294,105 @@ describe("Bridge HTTP/SSE Server Integration", () => {
       new Promise<string>((resolve) => setTimeout(() => resolve("timeout"), 1500)),
     ]);
     expect(race).toBe("aborted");
+  });
+
+  it("returns 400 on malformed request URL without crashing server (I2)", async () => {
+    const port = (bridgeServer.address() as AddressInfo).port;
+    const rawResponse = await new Promise<string>((resolve, reject) => {
+      const socket = createConnection({ host: "127.0.0.1", port }, () => {
+        socket.write("GET http://[bad HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n");
+      });
+      let data = "";
+      socket.on("data", (chunk) => {
+        data += chunk.toString("utf8");
+      });
+      socket.on("end", () => resolve(data));
+      socket.on("error", reject);
+    });
+
+    expect(rawResponse).toContain("HTTP/1.1 400");
+    // Server must still be alive after malformed URL
+    const health = await fetch(`${bridgeUrl}/health`);
+    expect(health.status).toBe(200);
+  });
+
+  it("emits SSE error and never caches truncated Ollama streams (I3)", async () => {
+    truncateStream = true;
+    const payload = {
+      text: "Truncate test",
+      model: "translategemma:4b",
+      sourceLang: "en",
+      targetLang: "tr",
+    };
+
+    const res1 = await fetch(`${bridgeUrl}/api/translate`, {
+      method: "POST",
+      headers: {
+        Origin: MOZ_ORIGIN,
+        "Content-Type": "application/json",
+        "X-Bridge-Token": TEST_TOKEN,
+      },
+      body: JSON.stringify(payload),
+    });
+    const events1 = parseSseEvents(await res1.text());
+    expect(events1.at(-1)).toMatchObject({ type: "error", code: "OLLAMA_STREAM_TRUNCATED" });
+    expect(ollamaGenerateHits).toBe(1);
+
+    // Subsequent call must NOT serve cached truncated text
+    truncateStream = false;
+    const res2 = await fetch(`${bridgeUrl}/api/translate`, {
+      method: "POST",
+      headers: {
+        Origin: MOZ_ORIGIN,
+        "Content-Type": "application/json",
+        "X-Bridge-Token": TEST_TOKEN,
+      },
+      body: JSON.stringify(payload),
+    });
+    const events2 = parseSseEvents(await res2.text());
+    expect(events2.at(-1)).toMatchObject({ type: "done", cached: false });
+    expect(ollamaGenerateHits).toBe(2);
+  });
+
+  it("closes connection cleanly on 413 and aborts before generate if client disconnects during hasModel (I5)", async () => {
+    const oversized = await fetch(`${bridgeUrl}/api/translate`, {
+      method: "POST",
+      headers: {
+        Origin: MOZ_ORIGIN,
+        "Content-Type": "application/json",
+        "X-Bridge-Token": TEST_TOKEN,
+      },
+      body: JSON.stringify({
+        text: "b".repeat(40000),
+        model: "translategemma:4b",
+        sourceLang: "en",
+        targetLang: "tr",
+      }),
+    });
+    expect(oversized.status).toBe(413);
+    expect(oversized.headers.get("connection")?.toLowerCase()).toBe("close");
+
+    delayTagsMs = 150;
+    const controller = new AbortController();
+    const pending = fetch(`${bridgeUrl}/api/translate`, {
+      method: "POST",
+      headers: {
+        Origin: MOZ_ORIGIN,
+        "Content-Type": "application/json",
+        "X-Bridge-Token": TEST_TOKEN,
+      },
+      body: JSON.stringify({
+        text: "Disconnect during hasModel",
+        model: "translategemma:4b",
+        sourceLang: "en",
+        targetLang: "tr",
+      }),
+      signal: controller.signal,
+    }).catch(() => {});
+
+    setTimeout(() => controller.abort(), 30);
+    await pending;
+    await new Promise((r) => setTimeout(r, 220));
+    expect(ollamaGenerateHits).toBe(0);
   });
 });

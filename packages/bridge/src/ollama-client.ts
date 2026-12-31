@@ -137,6 +137,7 @@ export class OllamaClient {
     const decoder = new TextDecoder("utf-8");
     let buffer = "";
     let fullText = "";
+    let sawDone = false;
 
     const processLine = (line: string) => {
       const trimmed = line.trim();
@@ -148,6 +149,9 @@ export class OllamaClient {
       if (typeof parsed.response === "string" && parsed.response.length > 0) {
         fullText += parsed.response;
         onToken(parsed.response);
+      }
+      if (parsed.done === true) {
+        sawDone = true;
       }
     };
 
@@ -170,6 +174,10 @@ export class OllamaClient {
 
       if (buffer.trim().length > 0) {
         processLine(buffer);
+      }
+
+      if (!sawDone && !params.signal.aborted) {
+        throw new OllamaError("OLLAMA_STREAM_TRUNCATED", "Ollama akışı tamamlanmadan kesildi.");
       }
     } finally {
       reader.releaseLock();

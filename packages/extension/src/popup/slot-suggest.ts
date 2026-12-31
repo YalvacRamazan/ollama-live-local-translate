@@ -32,3 +32,20 @@ export function suggestModelSlots(
 
   return { primaryModel, secondaryModel };
 }
+
+export async function syncDiscoveredModelSlots(
+  models: ModelInfo[],
+  current: SuggestedSlots,
+  persistFn: (slots: SuggestedSlots) => Promise<void>,
+): Promise<SuggestedSlots & { changed: boolean }> {
+  const suggested = suggestModelSlots(models, current.primaryModel, current.secondaryModel);
+  const changed =
+    suggested.primaryModel !== current.primaryModel ||
+    suggested.secondaryModel !== current.secondaryModel;
+
+  if (changed) {
+    await persistFn(suggested);
+  }
+
+  return { ...suggested, changed };
+}

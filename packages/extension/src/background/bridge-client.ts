@@ -7,6 +7,8 @@ import type {
 } from "@ollama-live-translate/shared";
 import { consumeSseStream } from "./sse-reader.js";
 
+const ALLOWED_LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]", "::1"]);
+
 export class BridgeClientError extends Error {
   readonly code: string;
 
@@ -15,6 +17,28 @@ export class BridgeClientError extends Error {
     this.name = "BridgeClientError";
     this.code = code;
   }
+}
+
+export function assertLoopbackBridgeUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new BridgeClientError(
+      "INVALID_BRIDGE_URL",
+      "Geçersiz köprü URL'si. Yalnızca yerel http://127.0.0.1 veya http://localhost adreslerine izin verilir.",
+    );
+  }
+
+  if (parsed.protocol !== "http:" || !ALLOWED_LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase())) {
+    throw new BridgeClientError(
+      "INVALID_BRIDGE_URL",
+      "Güvenlik gereği köprü URL'si yalnızca yerel http://127.0.0.1, http://localhost veya http://[::1] olabilir.",
+    );
+  }
+
+  return parsed.origin;
 }
 
 function mapHttpError(status: number, fallbackMessage?: string): BridgeClientError {
@@ -40,7 +64,7 @@ function mapHttpError(status: number, fallbackMessage?: string): BridgeClientErr
 }
 
 export async function fetchHealth(bridgeUrl: string): Promise<HealthResponse> {
-  const base = bridgeUrl.replace(/\/+$/, "");
+  const base = assertLoopbackBridgeUrl(bridgeUrl);
   let response: Response;
   try {
     response = await fetch(`${base}/health`, { method: "GET" });
@@ -62,7 +86,7 @@ export async function fetchModels(
   settings: Pick<ExtensionSettings, "bridgeUrl" | "bridgeToken">,
   forceRefresh = false,
 ): Promise<ModelsResponse> {
-  const base = settings.bridgeUrl.replace(/\/+$/, "");
+  const base = assertLoopbackBridgeUrl(settings.bridgeUrl);
   const query = forceRefresh ? "?refresh=1" : "";
 
   let response: Response;
@@ -94,7 +118,7 @@ export async function streamTranslation(
   onEvent: (event: SseEvent) => void,
   signal: AbortSignal,
 ): Promise<void> {
-  const base = settings.bridgeUrl.replace(/\/+$/, "");
+  const base = assertLoopbackBridgeUrl(settings.bridgeUrl);
   let response: Response;
 
   try {
@@ -122,5 +146,22 @@ export async function streamTranslation(
     throw mapHttpError(response.status, body?.message);
   }
 
-  await consumeSseStream(response, onEvent, signal);
+  let sawTerminal = false;
+  await consumeSseStream(
+    response,
+    (event) => {
+      if (event.type === "done" || event.type === "error") {
+        sawTerminal = true;
+      }
+      onEvent(event);
+    },
+    signal,
+  );
+
+  if (!sawTerminal && !signal.aborted) {
+    throw new BridgeClientError(
+      "BRIDGE_STREAM_TRUNCATED",
+      "Köprü bağlantısı çeviri tamamlanmadan kesildi.",
+    );
+  }
 }

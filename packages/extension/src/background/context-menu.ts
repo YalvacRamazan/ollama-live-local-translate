@@ -1,44 +1,53 @@
 import type { ContentCommand, ExtensionSettings, SlotKey } from "@ollama-live-translate/shared";
-import { getBrowser } from "../shared/browser-api.js";
+import { getBrowser, type BrowserApi } from "../shared/browser-api.js";
 
 const MENU_ROOT = "ollama-translate-root";
 const MENU_DEFAULT = "ollama-translate-default";
 const MENU_PRIMARY = "ollama-translate-primary";
 const MENU_SECONDARY = "ollama-translate-secondary";
 
-export async function rebuildContextMenus(settings: ExtensionSettings): Promise<void> {
-  const browser = getBrowser();
-  await browser.contextMenus.removeAll();
+let menuRebuildChain: Promise<void> = Promise.resolve();
 
-  const primaryLabel = settings.primarySlot.label || settings.primarySlot.model || "Gemma 4B";
-  const secondaryLabel = settings.secondarySlot.label || settings.secondarySlot.model || "Tencent HY-MT";
+export function rebuildContextMenus(
+  settings: ExtensionSettings,
+  browser: BrowserApi = getBrowser(),
+): Promise<void> {
+  const run = async () => {
+    await browser.contextMenus.removeAll();
 
-  browser.contextMenus.create({
-    id: MENU_ROOT,
-    title: "Canlı Çevir (Ollama)",
-    contexts: ["selection"],
-  });
+    const primaryLabel = settings.primarySlot.label || settings.primarySlot.model || "Gemma 4B";
+    const secondaryLabel = settings.secondarySlot.label || settings.secondarySlot.model || "Tencent HY-MT";
 
-  browser.contextMenus.create({
-    id: MENU_DEFAULT,
-    parentId: MENU_ROOT,
-    title: `Türkçe'ye Çevir (${primaryLabel})`,
-    contexts: ["selection"],
-  });
+    browser.contextMenus.create({
+      id: MENU_ROOT,
+      title: "Canlı Çevir (Ollama)",
+      contexts: ["selection"],
+    });
 
-  browser.contextMenus.create({
-    id: MENU_PRIMARY,
-    parentId: MENU_ROOT,
-    title: `${primaryLabel} ile Çevir`,
-    contexts: ["selection"],
-  });
+    browser.contextMenus.create({
+      id: MENU_DEFAULT,
+      parentId: MENU_ROOT,
+      title: `Türkçe'ye Çevir (${primaryLabel})`,
+      contexts: ["selection"],
+    });
 
-  browser.contextMenus.create({
-    id: MENU_SECONDARY,
-    parentId: MENU_ROOT,
-    title: `${secondaryLabel} ile Çevir`,
-    contexts: ["selection"],
-  });
+    browser.contextMenus.create({
+      id: MENU_PRIMARY,
+      parentId: MENU_ROOT,
+      title: `${primaryLabel} ile Çevir`,
+      contexts: ["selection"],
+    });
+
+    browser.contextMenus.create({
+      id: MENU_SECONDARY,
+      parentId: MENU_ROOT,
+      title: `${secondaryLabel} ile Çevir`,
+      contexts: ["selection"],
+    });
+  };
+
+  menuRebuildChain = menuRebuildChain.then(run, run);
+  return menuRebuildChain;
 }
 
 function slotFromMenuId(menuItemId: string | number): SlotKey | null {
@@ -51,9 +60,7 @@ function slotFromMenuId(menuItemId: string | number): SlotKey | null {
   return null;
 }
 
-export function registerContextMenuListener(): void {
-  const browser = getBrowser();
-
+export function registerContextMenuListener(browser: BrowserApi = getBrowser()): void {
   browser.contextMenus.onClicked.addListener((info, tab) => {
     void (async () => {
       const slot = slotFromMenuId(info.menuItemId);

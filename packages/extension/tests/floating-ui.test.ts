@@ -104,4 +104,50 @@ describe("FloatingTranslatorUI", () => {
     expect(shadow.querySelector('[data-role="primary-text"]')?.textContent).toBe("Yeni çeviri");
     expect(shadow.querySelector('[data-role="secondary-text"]')?.textContent).toBe("");
   });
+
+  it("handles clipboard rejection without unhandled error and resets label cleanly on rapid double-click (I8)", async () => {
+    vi.useFakeTimers();
+    const { ui: instance, shadow } = mountUi();
+
+    instance.openCard({
+      anchor: { left: 50, top: 50, right: 200, bottom: 70, width: 150, height: 20 },
+      primaryRequestId: "req-copy",
+      primaryLabel: "Gemma 4B",
+      secondaryLabel: "Tencent HY-MT",
+      canCompare: false,
+      onCompare: vi.fn(),
+      onRegenerate: vi.fn(),
+      onClose: vi.fn(),
+    });
+    instance.appendToken("primary", "req-copy", "Merhaba dünya");
+
+    const copyBtn = shadow.querySelector<HTMLButtonElement>('[data-action="copy"]')!;
+
+    // Case 1: Clipboard rejection on http:// page
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: vi.fn().mockRejectedValue(new Error("NotAllowedError")) },
+      configurable: true,
+    });
+    copyBtn.click();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(copyBtn.textContent).toBe("Kopyalanamadı");
+    vi.advanceTimersByTime(1300);
+    expect(copyBtn.textContent).toBe("Kopyala");
+
+    // Case 2: Rapid double-click on success must restore "Kopyala", never stick on "Kopyalandı ✓"
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: vi.fn().mockResolvedValue(undefined) },
+      configurable: true,
+    });
+    copyBtn.click();
+    await Promise.resolve();
+    expect(copyBtn.textContent).toBe("Kopyalandı ✓");
+    copyBtn.click();
+    await Promise.resolve();
+    vi.advanceTimersByTime(1300);
+    expect(copyBtn.textContent).toBe("Kopyala");
+
+    vi.useRealTimers();
+  });
 });

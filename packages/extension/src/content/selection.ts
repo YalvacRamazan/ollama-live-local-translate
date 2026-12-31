@@ -16,6 +16,25 @@ function isInsideElement(node: Node | null, container: Element | null): boolean 
   return false;
 }
 
+function isEditableElement(el: Element | null): boolean {
+  if (!el) return false;
+  const htmlEl = el as HTMLElement;
+  if (htmlEl.isContentEditable === true) return true;
+  const attr = el.getAttribute?.("contenteditable");
+  return attr === "" || attr === "true" || attr === "plaintext-only";
+}
+
+function isInsideContentEditable(node: Node | null): boolean {
+  let current: Node | null = node;
+  while (current) {
+    if (current.nodeType === 1 && isEditableElement(current as Element)) {
+      return true;
+    }
+    current = current.parentNode;
+  }
+  return false;
+}
+
 function isPasswordElement(el: Element | null): boolean {
   if (!el) return false;
   return el.tagName === "INPUT" && (el as HTMLInputElement).type.toLowerCase() === "password";
@@ -25,7 +44,7 @@ export function extractValidSelection(
   doc: Document,
   ignoredHost: Element | null,
 ): SelectionSnapshot | null {
-  if (isPasswordElement(doc.activeElement)) {
+  if (isPasswordElement(doc.activeElement) || isEditableElement(doc.activeElement)) {
     return null;
   }
 
@@ -36,7 +55,9 @@ export function extractValidSelection(
 
   if (
     isInsideElement(sel.anchorNode, ignoredHost) ||
-    isInsideElement(sel.focusNode, ignoredHost)
+    isInsideElement(sel.focusNode, ignoredHost) ||
+    isInsideContentEditable(sel.anchorNode) ||
+    isInsideContentEditable(sel.focusNode)
   ) {
     return null;
   }

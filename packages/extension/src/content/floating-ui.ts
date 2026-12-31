@@ -674,24 +674,42 @@ export class FloatingTranslatorUI {
   }
 
   private createCopyButton(getText: () => string): HTMLButtonElement {
+    const DEFAULT_LABEL = "Kopyala";
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "olt-btn";
     btn.setAttribute("data-action", "copy");
-    btn.textContent = "Kopyala";
+    btn.textContent = DEFAULT_LABEL;
     btn.title = "Çeviriyi kopyala";
+
+    let resetTimer: ReturnType<typeof setTimeout> | null = null;
+    const flashLabel = (tempLabel: string) => {
+      if (resetTimer !== null) {
+        clearTimeout(resetTimer);
+      }
+      btn.textContent = tempLabel;
+      resetTimer = setTimeout(() => {
+        resetTimer = null;
+        btn.textContent = DEFAULT_LABEL;
+      }, 1200);
+    };
 
     btn.addEventListener("click", (e) => {
       e.stopPropagation();
       const text = getText().trim();
       if (!text) return;
-      void navigator.clipboard?.writeText(text).then(() => {
-        const original = btn.textContent;
-        btn.textContent = "Kopyalandı ✓";
-        setTimeout(() => {
-          btn.textContent = original;
-        }, 1200);
-      });
+      if (!navigator.clipboard?.writeText) {
+        flashLabel("Kopyalanamadı");
+        return;
+      }
+      void navigator.clipboard
+        .writeText(text)
+        .then(() => {
+          flashLabel("Kopyalandı ✓");
+        })
+        .catch(() => {
+          flashLabel("Kopyalanamadı");
+        });
     });
 
     return btn;

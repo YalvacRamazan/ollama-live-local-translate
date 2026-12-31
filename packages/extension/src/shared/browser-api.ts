@@ -17,6 +17,12 @@ export interface DetectedLanguageResult {
   languages: Array<{ language: string; percentage: number }>;
 }
 
+export interface MessageSender {
+  tab?: { id?: number };
+  url?: string;
+  id?: string;
+}
+
 export interface BrowserApi {
   storage: {
     local: {
@@ -30,6 +36,7 @@ export interface BrowserApi {
     };
   };
   runtime: {
+    getURL(path?: string): string;
     connect(connectInfo: { name: string }): BrowserPort;
     sendMessage<T = unknown>(message: unknown): Promise<T>;
     onConnect: {
@@ -37,11 +44,14 @@ export interface BrowserApi {
     };
     onMessage: {
       addListener(
-        cb: (message: unknown, sender: unknown) => Promise<unknown> | unknown | void,
+        cb: (message: unknown, sender: MessageSender) => Promise<unknown> | unknown | void,
       ): void;
     };
     onInstalled: {
       addListener(cb: (details: { reason: string }) => void): void;
+    };
+    onStartup: {
+      addListener(cb: () => void): void;
     };
   };
   contextMenus: {

@@ -2,16 +2,15 @@ import {
   STREAM_PORT_NAME,
   type ContentCommand,
   type SlotKey,
-  type StreamPortMessage,
-  type StreamPortRequest,
 } from "@ollama-live-translate/shared";
-import { getBrowser, type BrowserPort } from "../shared/browser-api.js";
+import { getBrowser } from "../shared/browser-api.js";
 import {
   getContentUiPreferences,
   UI_PREFS_STORAGE_KEY,
   type ContentUiPreferences,
 } from "../shared/storage.js";
 import { FloatingTranslatorUI } from "./floating-ui.js";
+import { createPortSession, type PortSession } from "./port-session.js";
 import type { AnchorRect } from "./positioning.js";
 import { extractValidSelection } from "./selection.js";
 
@@ -49,7 +48,7 @@ function initContentScript(): void {
     hasSecondaryModel: false,
   };
 
-  let activePort: BrowserPort | null = null;
+  let activeSession: PortSession | null = null;
   let selectionTimer: ReturnType<typeof setTimeout> | null = null;
 
   const refreshPrefs = async () => {
@@ -67,23 +66,16 @@ function initContentScript(): void {
     }
   });
 
-  const disconnectActivePort = () => {
-    if (activePort) {
-      try {
-        activePort.disconnect();
-      } catch {
-        // Ignore already closed port
-      }
-      activePort = null;
+  const closeActiveSession = () => {
+    if (activeSession) {
+      activeSession.close();
+      activeSession = null;
     }
   };
 
   const startTranslationFlow = async (text: string, initialSlot: SlotKey, anchor: AnchorRect) => {
     await refreshPrefs();
-    disconnectActivePort();
-
-    const port = browser.runtime.connect({ name: STREAM_PORT_NAME });
-    activePort = port;
+    closeActiveSession();
 
     const primaryDisplaySlot: SlotKey = initialSlot;
     const compareSlot: SlotKey = initialSlot === "primary" ? "secondary" : "primary";
@@ -92,44 +84,42 @@ function initContentScript(): void {
       primaryDisplaySlot === "primary" ? uiPrefs.primaryLabel : uiPrefs.secondaryLabel;
     const secondaryLabel =
       compareSlot === "primary" ? uiPrefs.primaryLabel : uiPrefs.secondaryLabel;
-    const canCompare =
-      compareSlot === "secondary" ? uiPrefs.hasSecondaryModel : true;
+    const canCompare = compareSlot === "secondary" ? uiPrefs.hasSecondaryModel : true;
 
     let currentPrimaryReqId = nextRequestId();
+    let currentSecondaryReqId: string | null = null;
 
-    const sendStreamRequest = (request: StreamPortRequest) => {
-      if (activePort === port) {
-        port.postMessage(request);
-      }
-    };
+    const session = createPortSession({
+      connect: () => browser.runtime.connect({ name: STREAM_PORT_NAME }),
+      onMessage: (msg) => {
+        const uiSlot: SlotKey = msg.slot === primaryDisplaySlot ? "primary" : "secondary";
+        const ev = msg.event;
 
-    port.onMessage.addListener((rawMsg) => {
-      const msg = rawMsg as StreamPortMessage;
-      if (!msg || typeof msg !== "object") return;
-
-      const uiSlot: SlotKey = msg.slot === primaryDisplaySlot ? "primary" : "secondary";
-      const ev = msg.event;
-
-      if (ev.type === "status") {
-        ui.setStatus(uiSlot, msg.requestId, "Model yükleniyor…");
-      } else if (ev.type === "token") {
-        ui.appendToken(uiSlot, msg.requestId, ev.text);
-      } else if (ev.type === "done") {
-        ui.markDone(uiSlot, msg.requestId, {
-          cached: ev.cached,
-          durationMs: ev.durationMs,
-          detectedSourceLang: msg.detectedSourceLang,
-        });
-      } else if (ev.type === "error") {
-        ui.showError(uiSlot, msg.requestId, ev.message);
-      }
+        if (ev.type === "status") {
+          ui.setStatus(uiSlot, msg.requestId, "Model yükleniyor…");
+        } else if (ev.type === "token") {
+          ui.appendToken(uiSlot, msg.requestId, ev.text);
+        } else if (ev.type === "done") {
+          ui.markDone(uiSlot, msg.requestId, {
+            cached: ev.cached,
+            durationMs: ev.durationMs,
+            detectedSourceLang: msg.detectedSourceLang,
+          });
+        } else if (ev.type === "error") {
+          ui.showError(uiSlot, msg.requestId, ev.message);
+        }
+      },
+      onUnexpectedDisconnect: (orphanedIds) => {
+        for (const id of orphanedIds) {
+          if (id === currentPrimaryReqId) {
+            ui.showError("primary", id, "Arka plan bağlantısı kesildi. Yeniden deneyebilirsiniz.");
+          } else if (id === currentSecondaryReqId) {
+            ui.showError("secondary", id, "Arka plan bağlantısı kesildi. Tekrar kıyaslayabilirsiniz.");
+          }
+        }
+      },
     });
-
-    port.onDisconnect.addListener(() => {
-      if (activePort === port) {
-        activePort = null;
-      }
-    });
+    activeSession = session;
 
     ui.openCard({
       anchor,
@@ -138,21 +128,21 @@ function initContentScript(): void {
       secondaryLabel,
       canCompare,
       onCompare: () => {
-        const compareReqId = nextRequestId();
-        ui.startComparison(compareReqId, secondaryLabel);
-        sendStreamRequest({
+        currentSecondaryReqId = nextRequestId();
+        ui.startComparison(currentSecondaryReqId, secondaryLabel);
+        session.send({
           action: "translate",
-          requestId: compareReqId,
+          requestId: currentSecondaryReqId,
           text,
           slot: compareSlot,
           bypassCache: false,
         });
       },
       onRegenerate: () => {
-        sendStreamRequest({ action: "cancel", requestId: currentPrimaryReqId });
+        session.send({ action: "cancel", requestId: currentPrimaryReqId });
         currentPrimaryReqId = nextRequestId();
         ui.resetPrimaryStream(currentPrimaryReqId);
-        sendStreamRequest({
+        session.send({
           action: "translate",
           requestId: currentPrimaryReqId,
           text,
@@ -161,11 +151,11 @@ function initContentScript(): void {
         });
       },
       onClose: () => {
-        disconnectActivePort();
+        closeActiveSession();
       },
     });
 
-    sendStreamRequest({
+    session.send({
       action: "translate",
       requestId: currentPrimaryReqId,
       text,

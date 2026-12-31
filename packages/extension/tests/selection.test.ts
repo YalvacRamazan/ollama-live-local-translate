@@ -48,6 +48,27 @@ describe("extractValidSelection", () => {
     host.remove();
   });
 
+  it("ignores selections inside contenteditable elements (I6)", () => {
+    const editable = document.createElement("div");
+    editable.setAttribute("contenteditable", "true");
+    Object.defineProperty(editable, "isContentEditable", { value: true, configurable: true });
+    const inner = document.createElement("span");
+    inner.textContent = "Editable English paragraph";
+    editable.appendChild(inner);
+    document.body.appendChild(editable);
+
+    const sel = window.getSelection()!;
+    const range = document.createRange();
+    range.selectNodeContents(inner);
+    range.getBoundingClientRect = () =>
+      ({ left: 10, top: 10, right: 150, bottom: 30, width: 140, height: 20 } as DOMRect);
+    sel.removeAllRanges();
+    sel.addRange(range);
+
+    expect(extractValidSelection(document, null)).toBeNull();
+    editable.remove();
+  });
+
   it("extracts valid trimmed English selection and bounding rect", () => {
     const p = document.createElement("p");
     p.textContent = "  Resilient architecture  ";

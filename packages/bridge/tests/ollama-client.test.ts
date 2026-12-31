@@ -112,4 +112,27 @@ describe("OllamaClient", () => {
 
     await expect(promise).rejects.toMatchObject({ name: "AbortError" });
   });
+
+  it("rejects truncated NDJSON stream that reaches EOF without done:true", async () => {
+    const truncated = Buffer.from(`${JSON.stringify({ response: "Yarım ", done: false })}\n`, "utf8");
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(streamFromChunks([truncated]), {
+        status: 200,
+        headers: { "Content-Type": "application/x-ndjson" },
+      }),
+    );
+
+    const client = new OllamaClient("http://127.0.0.1:11434", "5m", fetchMock);
+    const controller = new AbortController();
+
+    await expect(
+      client.streamGenerate(
+        { model: "translategemma:4b", prompt: "PROMPT", signal: controller.signal },
+        () => {},
+      ),
+    ).rejects.toMatchObject({
+      name: "OllamaError",
+      code: "OLLAMA_STREAM_TRUNCATED",
+    });
+  });
 });

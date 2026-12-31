@@ -1,17 +1,20 @@
 FROM node:22-alpine AS builder
 WORKDIR /app
 
-COPY package.json package-lock.json tsconfig.base.json ./
+COPY tsconfig.base.json ./
 COPY packages/shared/package.json packages/shared/tsconfig.json ./packages/shared/
 COPY packages/bridge/package.json packages/bridge/tsconfig.json ./packages/bridge/
-COPY packages/extension/package.json ./packages/extension/
 
-RUN npm ci --ignore-scripts
+RUN npm install --no-save --no-audit --no-fund --ignore-scripts typescript@5.7.3 @types/node@22.10.2
 
 COPY packages/shared/src ./packages/shared/src
 COPY packages/bridge/src ./packages/bridge/src
 
-RUN npm run build -w @ollama-live-translate/shared && npm run build -w @ollama-live-translate/bridge
+RUN ./node_modules/.bin/tsc -p packages/shared/tsconfig.json \
+  && mkdir -p node_modules/@ollama-live-translate/shared \
+  && cp packages/shared/package.json node_modules/@ollama-live-translate/shared/package.json \
+  && cp -r packages/shared/dist node_modules/@ollama-live-translate/shared/dist \
+  && ./node_modules/.bin/tsc -p packages/bridge/tsconfig.json
 
 FROM node:22-alpine AS runtime
 WORKDIR /app

@@ -7,7 +7,7 @@
     "packages/*"
   ],
   "scripts": {
-    "test": "npm test --workspaces",
+    "test": "npm run build -w @ollama-live-translate/shared && npm test --workspaces",
     "build": "npm run build -w @ollama-live-translate/shared && npm run build -w @ollama-live-translate/bridge && npm run build -w @ollama-live-translate/extension",
     "dev:bridge": "npm run dev -w @ollama-live-translate/bridge",
     "start:bridge": "npm run start -w @ollama-live-translate/bridge",

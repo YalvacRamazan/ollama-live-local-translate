@@ -135,4 +135,42 @@ describe("OllamaClient", () => {
       code: "OLLAMA_STREAM_TRUNCATED",
     });
   });
+
+  it("aborts and rejects when streamed output exceeds MAX_OUTPUT_CHARS", async () => {
+    const bigToken = "a".repeat(20_000);
+    const chunks = [
+      Buffer.from(`${JSON.stringify({ response: bigToken, done: false })}\n`, "utf8"),
+      Buffer.from(`${JSON.stringify({ response: bigToken, done: false })}\n`, "utf8"),
+      Buffer.from(`${JSON.stringify({ response: bigToken, done: false })}\n`, "utf8"),
+      Buffer.from(`${JSON.stringify({ response: "", done: true })}\n`, "utf8"),
+    ];
+    let canceled = false;
+    const stream = new ReadableStream<Uint8Array>({
+      start(c) {
+        for (const ch of chunks) c.enqueue(ch);
+        c.close();
+      },
+      cancel() {
+        canceled = true;
+      },
+    });
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(stream, {
+        status: 200,
+        headers: { "Content-Type": "application/x-ndjson" },
+      }),
+    );
+
+    const client = new OllamaClient("http://127.0.0.1:11434", "5m", fetchMock);
+    await expect(
+      client.streamGenerate(
+        { model: "translategemma:4b", prompt: "PROMPT", signal: new AbortController().signal },
+        () => {},
+      ),
+    ).rejects.toMatchObject({
+      name: "OllamaError",
+      code: "OLLAMA_OUTPUT_LIMIT_EXCEEDED",
+    });
+    expect(canceled).toBe(true);
+  });
 });

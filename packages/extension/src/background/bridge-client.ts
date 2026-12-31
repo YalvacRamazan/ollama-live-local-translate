@@ -8,6 +8,7 @@ import type {
 import { consumeSseStream } from "./sse-reader.js";
 
 const ALLOWED_LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]", "::1"]);
+const META_TIMEOUT_MS = 5000;
 
 export class BridgeClientError extends Error {
   readonly code: string;
@@ -67,7 +68,10 @@ export async function fetchHealth(bridgeUrl: string): Promise<HealthResponse> {
   const base = assertLoopbackBridgeUrl(bridgeUrl);
   let response: Response;
   try {
-    response = await fetch(`${base}/health`, { method: "GET" });
+    response = await fetch(`${base}/health`, {
+      method: "GET",
+      signal: AbortSignal.timeout(META_TIMEOUT_MS),
+    });
   } catch {
     throw new BridgeClientError(
       "BRIDGE_UNREACHABLE",
@@ -96,6 +100,7 @@ export async function fetchModels(
       headers: {
         "X-Bridge-Token": settings.bridgeToken,
       },
+      signal: AbortSignal.timeout(META_TIMEOUT_MS),
     });
   } catch {
     throw new BridgeClientError(

@@ -5,6 +5,7 @@ export const DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434";
 
 export const MIN_TEXT_CHARS = 2;
 export const MAX_TEXT_CHARS = 5000;
+export const MAX_OUTPUT_CHARS = 50_000;
 export const MAX_BODY_BYTES = 32 * 1024;
 
 export const CACHE_MAX_ENTRIES = 500;

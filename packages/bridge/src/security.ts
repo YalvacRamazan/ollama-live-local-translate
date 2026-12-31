@@ -3,6 +3,7 @@ import type { IncomingMessage } from "node:http";
 import { MAX_BODY_BYTES } from "@ollama-live-translate/shared";
 
 const MOZ_EXTENSION_ORIGIN_RE = /^moz-extension:\/\/[a-f0-9-]+$/i;
+const ALLOWED_HOST_RE = /^(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$/i;
 
 export class BodyError extends Error {
   readonly statusCode: 400 | 413;
@@ -21,6 +22,13 @@ export function isAllowedOrigin(origin: string | undefined): boolean {
     return true;
   }
   return MOZ_EXTENSION_ORIGIN_RE.test(origin);
+}
+
+export function isAllowedHost(host: string | undefined): boolean {
+  if (!host) {
+    return false;
+  }
+  return ALLOWED_HOST_RE.test(host.trim());
 }
 
 export function verifyBridgeToken(provided: string | undefined, expected: string): boolean {

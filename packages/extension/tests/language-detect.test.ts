@@ -41,5 +41,13 @@ describe("resolveSourceLang", () => {
     expect(await resolveSourceLang("Merhaba", "auto", "tr", sameAsTarget)).toEqual({
       sourceLang: "en",
     });
+
+    const undetermined = vi.fn().mockResolvedValue({
+      isReliable: true,
+      languages: [{ language: "und", percentage: 100 }],
+    });
+    expect(await resolveSourceLang("???", "auto", "tr", undetermined)).toEqual({
+      sourceLang: "en",
+    });
   });
 });

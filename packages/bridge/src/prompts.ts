@@ -76,25 +76,33 @@ export function buildTranslationPrompt(params: {
   );
 }
 
+const HYMT_CONTROL_TOKEN_RE = /<｜hy_[^｜]*｜>/g;
+
+export function sanitizeHunyuanInput(text: string): string {
+  return text.replace(HYMT_CONTROL_TOKEN_RE, "");
+}
+
 export function buildOllamaGenerateParams(params: {
   text: string;
   profile: ResolvedPromptProfile;
   sourceLang: string;
   targetLang: string;
 }): OllamaGeneratePromptSpec {
-  const basePrompt = buildTranslationPrompt(params);
-
   if (params.profile === "tencent-hymt") {
-    // Use raw Hunyuan BOS/turn markers to bypass broken HF-import Ollama templates on Hy-MT2 GGUF
+    // Strip any raw Hunyuan control tokens from untrusted webpage text before wrapping
+    const safePrompt = buildTranslationPrompt({
+      ...params,
+      text: sanitizeHunyuanInput(params.text),
+    });
     return {
-      prompt: `${HYMT_BOS_TOKEN}${basePrompt}${HYMT_TURN_TOKEN}`,
+      prompt: `${HYMT_BOS_TOKEN}${safePrompt}${HYMT_TURN_TOKEN}`,
       raw: true,
       stop: HYMT_STOP_TOKENS,
     };
   }
 
   return {
-    prompt: basePrompt,
+    prompt: buildTranslationPrompt(params),
     think: false,
   };
 }

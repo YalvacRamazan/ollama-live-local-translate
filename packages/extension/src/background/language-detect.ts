@@ -25,7 +25,12 @@ export async function resolveSourceLang(
     const top = result.languages[0];
     if (top && (result.isReliable || top.percentage >= 50)) {
       const normalized = normalizePrimaryLang(top.language);
-      if (isValidLangCode(normalized) && normalized !== "auto" && normalized !== normalizedTarget) {
+      if (
+        isValidLangCode(normalized) &&
+        normalized !== "auto" &&
+        normalized !== "und" &&
+        normalized !== normalizedTarget
+      ) {
         return { sourceLang: normalized, detected: normalized };
       }
     }

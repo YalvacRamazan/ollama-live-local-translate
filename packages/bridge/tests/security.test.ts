@@ -5,7 +5,7 @@ import { Readable } from "node:stream";
 import type { IncomingMessage } from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
 import { loadBridgeConfig } from "../src/config.js";
-import { BodyError, isAllowedOrigin, readJsonBody, verifyBridgeToken } from "../src/security.js";
+import { BodyError, isAllowedHost, isAllowedOrigin, readJsonBody, verifyBridgeToken } from "../src/security.js";
 
 function fakeRequest(chunks: Array<string | Buffer>): IncomingMessage {
   return Readable.from(chunks) as unknown as IncomingMessage;
@@ -24,6 +24,19 @@ describe("isAllowedOrigin", () => {
     expect(isAllowedOrigin("chrome-extension://abcdefghijklmnop")).toBe(false);
     expect(isAllowedOrigin("moz-extension://bad/path")).toBe(false);
     expect(isAllowedOrigin("moz-extension://")).toBe(false);
+  });
+});
+
+describe("isAllowedHost", () => {
+  it("allows loopback Host headers with optional port and rejects external hosts", () => {
+    expect(isAllowedHost("127.0.0.1:8787")).toBe(true);
+    expect(isAllowedHost("127.0.0.1")).toBe(true);
+    expect(isAllowedHost("localhost:8787")).toBe(true);
+    expect(isAllowedHost("[::1]:8787")).toBe(true);
+    expect(isAllowedHost("evil.example")).toBe(false);
+    expect(isAllowedHost("evil.example:8787")).toBe(false);
+    expect(isAllowedHost("127.0.0.1.evil.example")).toBe(false);
+    expect(isAllowedHost(undefined)).toBe(false);
   });
 });
 

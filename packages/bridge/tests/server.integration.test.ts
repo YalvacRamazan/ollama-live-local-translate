@@ -316,6 +316,23 @@ describe("Bridge HTTP/SSE Server Integration", () => {
     expect(health.status).toBe(200);
   });
 
+  it("rejects DNS rebinding Host headers with 403 even on /health", async () => {
+    const port = (bridgeServer.address() as AddressInfo).port;
+    const rawResponse = await new Promise<string>((resolve, reject) => {
+      const socket = createConnection({ host: "127.0.0.1", port }, () => {
+        socket.write("GET /health HTTP/1.1\r\nHost: attacker.example\r\nConnection: close\r\n\r\n");
+      });
+      let data = "";
+      socket.on("data", (chunk) => {
+        data += chunk.toString("utf8");
+      });
+      socket.on("end", () => resolve(data));
+      socket.on("error", reject);
+    });
+
+    expect(rawResponse).toContain("HTTP/1.1 403");
+  });
+
   it("emits SSE error and never caches truncated Ollama streams (I3)", async () => {
     truncateStream = true;
     const payload = {

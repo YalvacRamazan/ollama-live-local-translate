@@ -1,6 +1,7 @@
 import {
   DEFAULT_TEMPERATURE,
   detectProfileFromModelName,
+  MAX_OUTPUT_CHARS,
   type ModelInfo,
 } from "@ollama-live-translate/shared";
 
@@ -32,6 +33,7 @@ export class OllamaError extends Error {
 
 export class OllamaClient {
   private cachedModels: ModelInfo[] | null = null;
+  private cachedModelNames = new Set<string>();
   private cachedModelsAt = 0;
 
   constructor(
@@ -46,6 +48,7 @@ export class OllamaClient {
         method: "GET",
         signal,
       });
+      await response.body?.cancel().catch(() => {});
       return response.ok;
     } catch {
       return false;
@@ -77,6 +80,7 @@ export class OllamaClient {
     }
 
     if (!response.ok) {
+      await response.body?.cancel().catch(() => {});
       throw new OllamaError("OLLAMA_HTTP_ERROR", `Ollama model listesi alınamadı (HTTP ${response.status}).`);
     }
 
@@ -95,13 +99,14 @@ export class OllamaClient {
       }));
 
     this.cachedModels = models;
+    this.cachedModelNames = new Set(models.map((m) => m.name));
     this.cachedModelsAt = now;
     return models;
   }
 
   async hasModel(modelName: string, signal?: AbortSignal): Promise<boolean> {
-    const models = await this.listModels({ signal });
-    return models.some((m) => m.name === modelName);
+    await this.listModels({ signal });
+    return this.cachedModelNames.has(modelName);
   }
 
   async streamGenerate(
@@ -152,6 +157,7 @@ export class OllamaClient {
     }
 
     if (!response.ok || !response.body) {
+      await response.body?.cancel().catch(() => {});
       throw new OllamaError("OLLAMA_HTTP_ERROR", `Ollama çeviri isteği başarısız oldu (HTTP ${response.status}).`);
     }
 
@@ -160,6 +166,7 @@ export class OllamaClient {
     let buffer = "";
     let fullText = "";
     let sawDone = false;
+    let streamCompleted = false;
 
     const processLine = (line: string) => {
       const trimmed = line.trim();
@@ -169,6 +176,12 @@ export class OllamaClient {
         throw new OllamaError("OLLAMA_MODEL_ERROR", parsed.error);
       }
       if (typeof parsed.response === "string" && parsed.response.length > 0) {
+        if (fullText.length + parsed.response.length > MAX_OUTPUT_CHARS) {
+          throw new OllamaError(
+            "OLLAMA_OUTPUT_LIMIT_EXCEEDED",
+            `Çeviri çıktısı güvenlik sınırını (${MAX_OUTPUT_CHARS} karakter) aştı.`,
+          );
+        }
         fullText += parsed.response;
         onToken(parsed.response);
       }
@@ -181,6 +194,7 @@ export class OllamaClient {
       while (true) {
         const { value, done } = await reader.read();
         if (done) {
+          streamCompleted = true;
           buffer += decoder.decode();
           break;
         }
@@ -202,6 +216,9 @@ export class OllamaClient {
         throw new OllamaError("OLLAMA_STREAM_TRUNCATED", "Ollama akışı tamamlanmadan kesildi.");
       }
     } finally {
+      if (!streamCompleted) {
+        await reader.cancel().catch(() => {});
+      }
       reader.releaseLock();
     }
 

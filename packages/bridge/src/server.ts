@@ -10,7 +10,7 @@ import { buildCacheKey, type TranslationCache } from "./cache.js";
 import type { BridgeConfig } from "./config.js";
 import { OllamaError, type OllamaClient } from "./ollama-client.js";
 import { buildOllamaGenerateParams } from "./prompts.js";
-import { BodyError, isAllowedOrigin, readJsonBody, verifyBridgeToken } from "./security.js";
+import { BodyError, isAllowedHost, isAllowedOrigin, readJsonBody, verifyBridgeToken } from "./security.js";
 
 export interface BridgeServerDeps {
   config: BridgeConfig;
@@ -95,6 +95,12 @@ async function handleRequest(
   deps: BridgeServerDeps,
 ): Promise<void> {
   const { config, ollama, cache } = deps;
+  const host = getHeaderString(req, "host");
+  if (!isAllowedHost(host)) {
+    sendJson(res, 403, { code: "FORBIDDEN_HOST", message: "Host header is not allowed." }, undefined);
+    return;
+  }
+
   const origin = getHeaderString(req, "origin");
 
   if (!isAllowedOrigin(origin)) {

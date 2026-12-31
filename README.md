@@ -27,17 +27,18 @@ Opsiyonel ortam değişkenleri:
 - `OLLAMA_KEEP_ALIVE` (varsayılan: `5m`)
 - `BRIDGE_TOKEN` (verilmezse `.bridge-token` kullanılır)
 
-### Seçenek B — Docker Sidecar
+### Seçenek B — Docker Sidecar (Önerilen Kalıcı Çalıştırma)
 
-Mevcut Docker Ollama kurulumunun yanında köprüyü de konteyner olarak çalıştırmak istersen:
+Mevcut Docker Ollama konteynerinin ağına (`ollama-docker_default`) doğrudan bağlanarak `read_only` ve en düşük yetkiyle (`cap_drop: ALL`) çalıştırmak için:
 
 ```bash
-export BRIDGE_TOKEN="$(openssl rand -hex 32)"
-echo "Token: $BRIDGE_TOKEN"
+cp .env.example .env
+# .env içindeki BRIDGE_TOKEN değerini .bridge-token dosyanla veya `openssl rand -hex 32` çıktısıyla doldur
+chmod 600 .env
 docker compose -f docker-compose.bridge.yml up -d --build
 ```
 
-Port yalnızca `127.0.0.1:8787:8787` olarak yayınlanır. Ollama aynı Docker ağındaysa `OLLAMA_BASE_URL=http://<ollama-container-adi>:11434` verebilirsin.
+Port yalnızca `127.0.0.1:8787:8787` olarak yayınlanır; köprü Docker iç ağı üzerinden doğrudan `http://ollama:11434` adresine ulaşır.
 
 ---
 

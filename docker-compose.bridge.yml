@@ -3,15 +3,26 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+    image: ollama-live-translate-bridge:latest
     container_name: ollama-translate-bridge
     restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     ports:
       - "127.0.0.1:8787:8787"
     environment:
       BRIDGE_HOST: "0.0.0.0"
       BRIDGE_PORT: "8787"
-      BRIDGE_TOKEN: "${BRIDGE_TOKEN:?Set BRIDGE_TOKEN before starting the sidecar}"
-      OLLAMA_BASE_URL: "${OLLAMA_BASE_URL:-http://host.docker.internal:11434}"
+      BRIDGE_TOKEN: "${BRIDGE_TOKEN:?Set BRIDGE_TOKEN in .env before starting}"
+      OLLAMA_BASE_URL: "${OLLAMA_BASE_URL:-http://ollama:11434}"
       OLLAMA_KEEP_ALIVE: "${OLLAMA_KEEP_ALIVE:-5m}"
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
+    networks:
+      - ollama_net
+
+networks:
+  ollama_net:
+    external: true
+    name: "${OLLAMA_DOCKER_NETWORK:-ollama-docker_default}"

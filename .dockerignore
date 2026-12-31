@@ -1,0 +1,13 @@
+node_modules/
+.git/
+.env
+.bridge-token
+.superpowers/
+packages/*/dist/
+packages/extension/src/
+packages/extension/public/
+packages/extension/scripts/
+packages/extension/tests/
+packages/extension/web-ext-artifacts/
+*.xpi
+*.log

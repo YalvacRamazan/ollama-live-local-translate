@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Ollama Live Translate Ayarları</title>
+    <link rel="stylesheet" href="./popup.css" />
+  </head>
+  <body>
+    <main class="popup">
+      <header class="header">
+        <div class="brand">
+          <span class="brand-dot" aria-hidden="true"></span>
+          <h1>Ollama Live Translate</h1>
+        </div>
+        <button id="checkHealthBtn" type="button" class="btn-ghost">Test Et</button>
+      </header>
+
+      <section class="status-row" aria-label="Bağlantı durumu">
+        <div class="status-chip">
+          <span id="bridgeDot" class="dot dot-idle"></span>
+          <span>Köprü: <strong id="bridgeStatusText">Kontrol edilmedi</strong></span>
+        </div>
+        <div class="status-chip">
+          <span id="ollamaDot" class="dot dot-idle"></span>
+          <span>Ollama: <strong id="ollamaStatusText">—</strong></span>
+        </div>
+      </section>
+
+      <p id="banner" class="banner hidden" role="status"></p>
+
+      <section class="card">
+        <h2>Köprü Bağlantısı</h2>
+        <label class="field">
+          <span>Köprü URL</span>
+          <input id="bridgeUrlInput" type="url" placeholder="http://127.0.0.1:8787" autocomplete="off" />
+        </label>
+        <label class="field">
+          <span>X-Bridge-Token</span>
+          <div class="token-row">
+            <input id="bridgeTokenInput" type="password" placeholder="Köprü başlangıcındaki token" autocomplete="off" />
+            <button id="toggleTokenBtn" type="button" class="btn-ghost">Göster</button>
+          </div>
+        </label>
+      </section>
+
+      <section class="card">
+        <div class="section-head">
+          <h2>Modeller</h2>
+          <div class="head-actions">
+            <button id="swapSlotsBtn" type="button" class="btn-ghost" title="Varsayılan ve karşılaştırma modellerini yer değiştir">⇄ Değiştir</button>
+            <button id="refreshModelsBtn" type="button" class="btn-primary">Modelleri Yenile</button>
+          </div>
+        </div>
+
+        <div class="slot-box">
+          <div class="slot-title">1. Varsayılan Model</div>
+          <label class="field">
+            <span>Model</span>
+            <select id="primaryModelSelect"></select>
+          </label>
+          <div class="two-col">
+            <label class="field">
+              <span>Etiket</span>
+              <input id="primaryLabelInput" type="text" placeholder="Gemma 4B" />
+            </label>
+            <label class="field">
+              <span>Prompt Profili</span>
+              <select id="primaryProfileSelect">
+                <option value="auto">Otomatik</option>
+                <option value="translategemma">TranslateGemma</option>
+                <option value="tencent-hymt">Tencent HY-MT</option>
+                <option value="generic-gemma">Genel Gemma</option>
+              </select>
+            </label>
+          </div>
+        </div>
+
+        <div class="slot-box">
+          <div class="slot-title">2. Karşılaştırma Modeli</div>
+          <label class="field">
+            <span>Model</span>
+            <select id="secondaryModelSelect"></select>
+          </label>
+          <div class="two-col">
+            <label class="field">
+              <span>Etiket</span>
+              <input id="secondaryLabelInput" type="text" placeholder="Tencent HY-MT" />
+            </label>
+            <label class="field">
+              <span>Prompt Profili</span>
+              <select id="secondaryProfileSelect">
+                <option value="auto">Otomatik</option>
+                <option value="translategemma">TranslateGemma</option>
+                <option value="tencent-hymt">Tencent HY-MT</option>
+                <option value="generic-gemma">Genel Gemma</option>
+              </select>
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Çeviri Tercihleri</h2>
+        <label class="field">
+          <span>Dil Yönü</span>
+          <select id="langDirectionSelect">
+            <option value="en:tr">İngilizce → Türkçe</option>
+            <option value="auto:tr">Otomatik → Türkçe</option>
+            <option value="tr:en">Türkçe → İngilizce</option>
+          </select>
+        </label>
+        <label class="toggle-row">
+          <input id="showPillCheckbox" type="checkbox" />
+          <span>Metin seçince kayan "Çevir" butonunu göster</span>
+        </label>
+      </section>
+
+      <footer class="footer">
+        <span id="saveToast" class="toast" role="status"></span>
+        <button id="saveBtn" type="button" class="btn-primary">Ayarları Kaydet</button>
+      </footer>
+    </main>
+
+    <script type="module" src="./popup.js"></script>
+  </body>
+</html>

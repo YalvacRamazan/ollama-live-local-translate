@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { buildTranslationPrompt, resolveLanguageName } from "../src/prompts.js";
+import {
+  buildOllamaGenerateParams,
+  buildTranslationPrompt,
+  HYMT_BOS_TOKEN,
+  HYMT_STOP_TOKENS,
+  HYMT_TURN_TOKEN,
+  resolveLanguageName,
+} from "../src/prompts.js";
 
 describe("resolveLanguageName", () => {
   it("resolves ISO codes to English names using Intl.DisplayNames", () => {
@@ -42,7 +49,7 @@ describe("buildTranslationPrompt", () => {
     expect(autoFallback).toContain("English (en) to Turkish (tr)");
   });
 
-  it("formats Tencent HY-MT prompt concisely without extra commentary", () => {
+  it("formats Tencent HY-MT prompt concisely and wraps with raw Hunyuan tokens in generate params", () => {
     const prompt = buildTranslationPrompt({
       text: "Hello world",
       profile: "tencent-hymt",
@@ -50,11 +57,22 @@ describe("buildTranslationPrompt", () => {
       targetLang: "tr",
     });
     expect(prompt).toBe(
-      "Translate the following text into Turkish, output only the translation without extra explanation:\nHello world",
+      "Translate the following segment into Turkish, without additional explanation.\n\nHello world",
     );
+
+    const spec = buildOllamaGenerateParams({
+      text: "Hello world",
+      profile: "tencent-hymt",
+      sourceLang: "en",
+      targetLang: "tr",
+    });
+    expect(spec.raw).toBe(true);
+    expect(spec.stop).toEqual(HYMT_STOP_TOKENS);
+    expect(spec.prompt.startsWith(HYMT_BOS_TOKEN)).toBe(true);
+    expect(spec.prompt.endsWith(HYMT_TURN_TOKEN)).toBe(true);
   });
 
-  it("formats generic Gemma prompt cleanly for both explicit and auto source languages", () => {
+  it("formats generic Gemma prompt cleanly and disables thinking mode for Gemma 4", () => {
     const explicit = buildTranslationPrompt({
       text: "Hello world",
       profile: "generic-gemma",
@@ -65,14 +83,14 @@ describe("buildTranslationPrompt", () => {
     expect(explicit).toContain("Turkish");
     expect(explicit.endsWith("\n\nHello world")).toBe(true);
 
-    const auto = buildTranslationPrompt({
+    const spec = buildOllamaGenerateParams({
       text: "Hello world",
       profile: "generic-gemma",
       sourceLang: "auto",
       targetLang: "tr",
     });
-    expect(auto).not.toContain("auto");
-    expect(auto).toContain("Turkish");
-    expect(auto.endsWith("\n\nHello world")).toBe(true);
+    expect(spec.think).toBe(false);
+    expect(spec.prompt).not.toContain("auto");
+    expect(spec.prompt).toContain("Turkish");
   });
 });

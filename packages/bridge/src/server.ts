@@ -9,7 +9,7 @@ import {
 import { buildCacheKey, type TranslationCache } from "./cache.js";
 import type { BridgeConfig } from "./config.js";
 import { OllamaError, type OllamaClient } from "./ollama-client.js";
-import { buildTranslationPrompt } from "./prompts.js";
+import { buildOllamaGenerateParams } from "./prompts.js";
 import { BodyError, isAllowedOrigin, readJsonBody, verifyBridgeToken } from "./security.js";
 
 export interface BridgeServerDeps {
@@ -285,7 +285,7 @@ async function handleRequest(
       try {
         writeSseEvent(res, { type: "status", phase: "loading" });
 
-        const prompt = buildTranslationPrompt({
+        const generateSpec = buildOllamaGenerateParams({
           text: translateReq.text,
           profile: resolvedProfile,
           sourceLang: translateReq.sourceLang,
@@ -295,7 +295,10 @@ async function handleRequest(
         const { fullText, durationMs } = await ollama.streamGenerate(
           {
             model: translateReq.model,
-            prompt,
+            prompt: generateSpec.prompt,
+            raw: generateSpec.raw,
+            think: generateSpec.think,
+            stop: generateSpec.stop,
             signal: reqController.signal,
           },
           (token) => {

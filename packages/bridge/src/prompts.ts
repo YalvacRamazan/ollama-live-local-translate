@@ -2,6 +2,21 @@ import { normalizePrimaryLang, type ResolvedPromptProfile } from "@ollama-live-t
 
 const displayNames = new Intl.DisplayNames(["en"], { type: "language" });
 
+export const HYMT_BOS_TOKEN = "<｜hy_begin▁of▁sentence｜>";
+export const HYMT_TURN_TOKEN = "<｜hy_place▁holder▁no▁8｜>";
+export const HYMT_STOP_TOKENS = [
+  "<｜hy_place▁holder▁no▁2｜>",
+  "<｜hy_place▁holder▁no▁8｜>",
+  "<｜hy_eos｜>",
+];
+
+export interface OllamaGeneratePromptSpec {
+  prompt: string;
+  raw?: boolean;
+  think?: boolean;
+  stop?: string[];
+}
+
 export function resolveLanguageName(code: string): string {
   const normalized = normalizePrimaryLang(code);
   try {
@@ -40,7 +55,7 @@ export function buildTranslationPrompt(params: {
 
   if (params.profile === "tencent-hymt") {
     return (
-      `Translate the following text into ${targetName}, output only the translation without extra explanation:\n` +
+      `Translate the following segment into ${targetName}, without additional explanation.\n\n` +
       params.text
     );
   }
@@ -59,4 +74,27 @@ export function buildTranslationPrompt(params: {
     `Output ONLY the ${targetName} translation with no quotes, notes, or explanations.\n\n` +
     params.text
   );
+}
+
+export function buildOllamaGenerateParams(params: {
+  text: string;
+  profile: ResolvedPromptProfile;
+  sourceLang: string;
+  targetLang: string;
+}): OllamaGeneratePromptSpec {
+  const basePrompt = buildTranslationPrompt(params);
+
+  if (params.profile === "tencent-hymt") {
+    // Use raw Hunyuan BOS/turn markers to bypass broken HF-import Ollama templates on Hy-MT2 GGUF
+    return {
+      prompt: `${HYMT_BOS_TOKEN}${basePrompt}${HYMT_TURN_TOKEN}`,
+      raw: true,
+      stop: HYMT_STOP_TOKENS,
+    };
+  }
+
+  return {
+    prompt: basePrompt,
+    think: false,
+  };
 }

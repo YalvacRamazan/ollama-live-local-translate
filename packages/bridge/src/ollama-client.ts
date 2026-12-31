@@ -105,23 +105,45 @@ export class OllamaClient {
   }
 
   async streamGenerate(
-    params: { model: string; prompt: string; signal: AbortSignal },
+    params: {
+      model: string;
+      prompt: string;
+      raw?: boolean;
+      think?: boolean;
+      stop?: string[];
+      signal: AbortSignal;
+    },
     onToken: (token: string) => void,
   ): Promise<{ fullText: string; durationMs: number }> {
     const startedAt = Date.now();
     let response: Response;
 
+    const options: Record<string, unknown> = {
+      temperature: DEFAULT_TEMPERATURE,
+    };
+    if (params.stop && params.stop.length > 0) {
+      options.stop = params.stop;
+    }
+
+    const requestBody: Record<string, unknown> = {
+      model: params.model,
+      prompt: params.prompt,
+      stream: true,
+      keep_alive: this.keepAlive,
+      options,
+    };
+    if (params.raw === true) {
+      requestBody.raw = true;
+    }
+    if (params.think !== undefined) {
+      requestBody.think = params.think;
+    }
+
     try {
       response = await this.fetchImpl(`${this.baseUrl}/api/generate`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          model: params.model,
-          prompt: params.prompt,
-          stream: true,
-          keep_alive: this.keepAlive,
-          options: { temperature: DEFAULT_TEMPERATURE },
-        }),
+        body: JSON.stringify(requestBody),
         signal: params.signal,
       });
     } catch (err) {

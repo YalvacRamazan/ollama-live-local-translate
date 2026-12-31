@@ -1,0 +1,24 @@
+{
+  "name": "ollama-live-translate",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "test": "npm test --workspaces",
+    "build": "npm run build -w @ollama-live-translate/shared && npm run build -w @ollama-live-translate/bridge && npm run build -w @ollama-live-translate/extension",
+    "dev:bridge": "npm run dev -w @ollama-live-translate/bridge",
+    "start:bridge": "npm run start -w @ollama-live-translate/bridge",
+    "package:xpi": "npm run build -w @ollama-live-translate/extension && npm run package -w @ollama-live-translate/extension"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "happy-dom": "^16.7.2",
+    "typescript": "^5.7.3",
+    "vite": "^6.0.7",
+    "vitest": "^3.0.4",
+    "web-ext": "^8.3.0"
+  }
+}

@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.bridge-token
+.superpowers/
+web-ext-artifacts/
+*.xpi
+*.log
+.DS_Store
